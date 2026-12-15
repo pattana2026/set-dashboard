@@ -1,6 +1,6 @@
 "use strict";
 /* ===== เวอร์ชัน — ออกเวอร์ชันใหม่: เพิ่มเลขที่นี่ + ใน index.html (?v=) + บันทึกใน CHANGELOG.md ===== */
-const APP_VERSION = "1.23.0", APP_RELEASED = "18/11/2026";
+const APP_VERSION = "1.24.0", APP_RELEASED = "15/12/2026";
 /* ข้อมูลมาจาก SMS อัตโนมัติแล้ว จึงปิดปุ่ม Upload Excel · ถ้าต้องใช้อีก เปลี่ยนเป็น true */
 const ALLOW_EXCEL_UPLOAD = false;
 const DAY = 86400000;
@@ -854,10 +854,12 @@ function mergeSMS(aoa, sms){
   const res = {added: 0, updated: 0};
   if (!sms || !sms.length) return res;
   const ix = Object.fromEntries(SHARE_KEYS.map((k, i) => [k, i]));
-  const byJob = new Map(), byCode = new Map();
+  /* รหัสสถานีจาก SMS อาจมีเลข 0 นำหน้า (03022) ส่วน Excel ไม่มี (3022) → เทียบแบบตัด 0 นำหน้า และสำรองด้วยชื่อสถานี */
+  const ncode = v => String(v || "").trim().replace(/^0+(?=\d)/, "");
+  const byJob = new Map(), byCode = new Map(), byName = new Map();
   for (let i = 1; i < aoa.length; i++){
-    const r = aoa[i], j = String(r[ix.job] || "").trim().toUpperCase(), c = String(r[ix.code] || "").trim();
-    if (j) byJob.set(j, r); if (c) byCode.set(c, r);
+    const r = aoa[i], j = String(r[ix.job] || "").trim().toUpperCase(), c = ncode(r[ix.code]), n = String(r[ix.name] || "").trim();
+    if (j) byJob.set(j, r); if (c) byCode.set(c, r); if (n && c && !byName.has(n)) byName.set(n, r);
   }
   for (const s of sms){
     const id = String(s.job_id || "").trim().toUpperCase(); if (!id) continue;
@@ -868,11 +870,11 @@ function mergeSMS(aoa, sms){
       if (close && !String(ex[ix.fin] || "").trim()){ ex[ix.fin] = close; res.updated++; }
       continue;
     }
-    const ref = byCode.get(String(s.station_id || "").trim());   /* ข้อมูลสถานีจากแถว Excel ของสถานีเดียวกัน */
+    const ref = byCode.get(ncode(s.station_id)) || byName.get(String(s.station_name || "").trim());   /* แถว Excel ของสถานีเดียวกัน */
     const pre = (String(s.station_name || "").trim().split(/\s+/)[0] || "").toUpperCase();
     const row = SHARE_KEYS.map(() => "");
     row[ix.wo] = s.work_id || ""; row[ix.job] = id; row[ix.open] = s.open_date_raw || ""; row[ix.fin] = close;
-    row[ix.status] = s.status || ""; row[ix.code] = s.station_id || ""; row[ix.name] = s.station_name || "";
+    row[ix.status] = s.status || ""; row[ix.code] = ref ? ref[ix.code] : ncode(s.station_id); row[ix.name] = s.station_name || "";
     row[ix.brand] = ref ? ref[ix.brand] : (SMS_BRAND[pre] || pre);
     if (ref){ ["province","inform","phone","sup","addr"].forEach(k => { row[ix[k]] = ref[ix[k]] || ""; }); }
     row[ix.user] = s.van || ""; row[ix.problem] = s.problem || ""; row[ix.src] = "sms";
